@@ -136,7 +136,7 @@ let nameFire=null,nextNameFire=5+rand()*2,lastNameFire=-1;
 function getNameMask(label){
  if(nameFireMasks.has(label))return nameFireMasks.get(label);
  const c=document.createElement('canvas');c.width=320;c.height=110;const a=c.getContext('2d',{willReadFrequently:true});
- a.font='900 74px Arial, sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillStyle='#fff';a.fillText(label,160,50);
+ a.font='700 74px Arial, sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillStyle='#fff';a.fillText(label,160,50);
  const pixels=a.getImageData(0,0,c.width,c.height).data,pts=[];
  let minX=320,maxX=0,minY=110,maxY=0;
  for(let y=2;y<108;y+=3)for(let x=2;x<318;x+=3){if(pixels[(y*320+x)*4+3]>155){pts.push({x,y});minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)}}
@@ -150,7 +150,7 @@ function makeNameFire(t){
  const p=getNameMask(nameFireLabels[id]).map((v,i)=>{
   const angle=rand()*TAU,r=.20+rand()*.65;
   return {x:v.x,y:v.y,phase:rand()*TAU,dx:Math.cos(angle)*r,dy:Math.sin(angle)*r,
-          vx:v.x*.8+normal()*.4,vy:normal()*.36-.07,c:colors[i%colors.length===0?1:i%7===0?2:0],size:.7+rand()*.85,fade:.75+rand()*.4}
+          vx:v.x*.8+normal()*.4,vy:normal()*.36-.07,c:colors[i%colors.length===0?1:i%7===0?2:0],size:.7+rand()*.85,fade:.72+rand()*.26,delay:rand()*.085,life:1.55+rand()*.8,jx:normal()*.003,jy:normal()*.003}
  });
  const sparks=Array.from({length:90},(_,i)=>{let a=i*TAU/90+rand()*.08;return {x:Math.cos(a),y:Math.sin(a),s:.45+rand()*.8,c:colors[i%3]}});
  nameFire={t,id,side,offset:rand(),p,sparks};nextNameFire=t+10+rand()*6;
@@ -162,31 +162,48 @@ function drawNameFire(t){
  const b=nameFire,d=t-b.t;if(d>6.05){nameFire=null;return}
  // Keep the text away from the title, the heart and the interactive message.
  const mobileLayout=width<height;
- const W=Math.min(mobileLayout?width*.72:width*.30,unit*.48,390);
+ const W=Math.min(mobileLayout?width*.59:width*.22,unit*.37,265);
  const X=mobileLayout?width*(.50+b.side*.035):width*(b.side<0?.21:.79);
- const Y=mobileLayout?height*(.73+b.offset*.025):height*(.38+b.offset*.16);
+ const Y=mobileLayout?height*(.785+b.offset*.012):height*(.27+b.offset*.08);
  const ascent=1.1,burst=d-ascent;
  ctx.save();ctx.globalCompositeOperation='lighter';
+ const gold=b.id===0?1:0;
  if(d<ascent){
-  const u=clamp(d/ascent,0,1),ease=1-Math.pow(1-u,1.45),rx=X+b.side*(1-u)*W*.20,ry=height*.93+(Y-height*.93)*ease;
-  for(let i=1;i<=27;i++){let q=Math.max(0,(d-i*.021)/ascent),e=1-Math.pow(1-q,1.45),x=X+b.side*(1-q)*W*.20+Math.sin(i*2.7)*i*.27,y=height*.93+(Y-height*.93)*e;
-   glow(x,y,14-i*.3,b.id===0?1:0,(1-i/28)*.78);dot(x,y,1.9,palette[4],(1-i/28)*.9)}
-  glow(rx,ry,28,4,.9);cross(rx,ry,5,1);
+   // Rocket loses speed as it approaches the apex. A hot head leaves a cooling trail.
+   function rocket(s){const u=clamp(s/ascent,0,1),e=1-(1-u)*(1-u);return [X+b.side*(1-u)*W*.19,Y+(height*.93-Y)*(1-e)]}
+   const [rx,ry]=rocket(d);
+   for(let i=1;i<=27;i++){let q=d-i*.016;if(q<0)continue;let [x,y]=rocket(q),f=1-i/28;
+     x+=Math.sin(i*2.7)*i*.25;let r=1.2+f*2.0;ctx.globalAlpha=f*.7;ctx.fillStyle=i<8?'#fff5ce':palette[gold];ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
+     if(i%3===0)glow(x,y,7+f*8,gold,f*.55);
+   }
+   glow(rx,ry,22,4,.9);cross(rx,ry,3,1);
  }else{
-  const explosion=clamp(burst/.8,0,1),form=smooth(.12,.95,burst),scatter=Math.max(0,burst-2.95),a=clamp(1-scatter/1.95,0,1);
-  if(burst<.65){glow(X,Y,W*(.13+explosion*.5),4,(1-burst/.65)*.85)}
-  if(burst<1.6){
-    const ra=(1-burst/1.6)**1.3;
-    for(const s of b.sparks){let k=(1-Math.exp(-burst*2.8))*W*.64*s.s,x=X+s.x*k,y=Y+s.y*k+W*.13*burst*burst;
-     ctx.globalAlpha=ra*.7;ctx.strokeStyle=palette[s.c];ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-s.x*9,y-s.y*9);ctx.lineTo(x,y);ctx.stroke();glow(x,y,7,s.c,ra)}
-  }
-  for(let j=0;j<b.p.length;j++){
-    const p=b.p[j];let x=X+W*(p.dx*explosion*.38*(1-form)+p.x*form+p.vx*scatter*.43),y=Y+W*(p.dy*explosion*.38*(1-form)+p.y*form+p.vy*scatter*.5+.15*scatter*scatter);
-    const tw=.68+.32*Math.sin(t*7+p.phase)**2,fade=clamp(a*p.fade,0,1)*tw*smooth(0,.14,burst),r=clamp(W*.0085,1.7,3.3)*p.size;
-    if(scatter>0){ctx.strokeStyle=palette[p.c];ctx.globalAlpha=fade*.72;ctx.lineWidth=Math.max(.65,r*.45);ctx.beginPath();ctx.moveTo(x-p.vx*W*.045,y-(p.vy*.5+.3*scatter)*W*.10);ctx.lineTo(x,y);ctx.stroke()}
-    dot(x,y,r,palette[p.c],fade);if(j%3===0)glow(x,y,r*3.4,p.c,fade*.7);
-    if(j%47===0)cross(x,y,r*1.35,fade*.65);
-  }
+   // Each grain has a glyph-shaped velocity vector and drag; the burst expands naturally
+   // directly into the letters. After the peak, each burning grain drifts and falls.
+   const spread=s=>1-Math.exp(-4.4*Math.max(0,s)),peak=1.02,hold=2.75;
+   if(burst<.24){const a=Math.pow(1-burst/.24,1.8);glow(X,Y,W*(.18+burst*1.1),4,a);cross(X,Y,7+burst*90,a*.8)}
+   if(burst<1.6){
+    for(const s of b.sparks){let k=(1-Math.exp(-burst*2.65))*W*.75*s.s,prev=(1-Math.exp(-Math.max(0,burst-.09)*2.65))*W*.75*s.s,fall=W*.14*burst*burst,fy=W*.14*Math.max(0,burst-.09)**2;
+     let ra=Math.pow(1-burst/1.6,1.45),x=X+s.x*k,y=Y+s.y*k+fall;
+     ctx.globalAlpha=ra*.7;ctx.strokeStyle=palette[s.c];ctx.lineWidth=.85;ctx.beginPath();ctx.moveTo(X+s.x*prev,Y+s.y*prev+fy);ctx.lineTo(x,y);ctx.stroke();glow(x,y,5,s.c,ra*.65)}
+   }
+   function pos(p,time){
+    let u=Math.max(0,time-p.delay),rad=spread(u),decay=Math.max(0,u-hold),fall=.018*Math.min(u,hold)**2+.13*decay*decay;
+    // Small irregular velocities make the edges granular rather than a digital font.
+    return [X+W*(p.x*rad+p.jx*rad+p.vx*decay*.31),Y+W*(p.y*rad+p.jy*rad+fall+p.vy*decay*.32)];
+   }
+   for(let j=0;j<b.p.length;j++){
+    const p=b.p[j],u=burst-p.delay;if(u<0)continue;const fall=Math.max(0,u-hold);
+    const [x,y]=pos(p,burst),[px,py]=pos(p,Math.max(0,burst-.073));
+    const burn=smooth(0,.14,u)*(1-smooth(0,p.life,fall)),tw=.72+.28*Math.sin(t*8+p.phase)**2;
+    const fade=burn*p.fade*tw,r=clamp(W*.0057,1.05,1.6)*p.size;
+    if(fade<.012)continue;
+    ctx.globalAlpha=fade*(u<peak?.88:.51);ctx.strokeStyle=palette[p.c];ctx.lineWidth=Math.max(.55,r*.56);
+    ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x,y);ctx.stroke();
+    ctx.globalAlpha=fade;ctx.fillStyle=p.c===4?'#fff9e2':palette[p.c];ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fill();
+    if(j%4===0)glow(x,y,r*5,p.c,fade*.56);
+    if(j%53===0&&tw>.92)cross(x,y,r*1.6,fade*.55);
+   }
  }
  ctx.restore();
 }
