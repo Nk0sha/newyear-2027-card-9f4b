@@ -129,6 +129,68 @@ function shootStars(time){ctx.globalCompositeOperation='lighter';for(let i=0;i<m
  let g=ctx.createLinearGradient(x-dx*tail,y-dy*tail,x,y);g.addColorStop(0,'rgba(151,177,255,0)');g.addColorStop(.60,'rgba(186,212,255,'+(a*.26)+')');g.addColorStop(.9,'rgba(232,237,255,'+(a*.74)+')');g.addColorStop(1,'rgba(255,244,209,'+a+')');
  ctx.globalAlpha=1;ctx.strokeStyle=g;ctx.lineWidth=2.2;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x-dx*tail,y-dy*tail);ctx.lineTo(x,y);ctx.stroke();glow(x,y,unit*.044,4,a*.85);cross(x,y,3.8,a);
  }ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'}
+
+// Name fireworks: a real particle silhouette sampled from the glyphs (no text overlay).
+const nameFireLabels=['Настя','Вова'],nameFireMasks=new Map();
+let nameFire=null,nextNameFire=5+rand()*2,lastNameFire=-1;
+function getNameMask(label){
+ if(nameFireMasks.has(label))return nameFireMasks.get(label);
+ const c=document.createElement('canvas');c.width=320;c.height=110;const a=c.getContext('2d',{willReadFrequently:true});
+ a.font='900 74px Arial, sans-serif';a.textAlign='center';a.textBaseline='middle';a.fillStyle='#fff';a.fillText(label,160,50);
+ const pixels=a.getImageData(0,0,c.width,c.height).data,pts=[];
+ let minX=320,maxX=0,minY=110,maxY=0;
+ for(let y=2;y<108;y+=3)for(let x=2;x<318;x+=3){if(pixels[(y*320+x)*4+3]>155){pts.push({x,y});minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)}}
+ const mx=(minX+maxX)/2,my=(minY+maxY)/2;
+ const mask=pts.map(p=>({x:(p.x-mx)/(maxX-minX||1),y:(p.y-my)/(maxX-minX||1)}));
+ nameFireMasks.set(label,mask);return mask;
+}
+function makeNameFire(t){
+ const id=lastNameFire<0?(rand()<.5?0:1):1-lastNameFire;lastNameFire=id;
+ const side=rand()<.5?-1:1,colors=id===0?[1,4,0]:[0,4,2];
+ const p=getNameMask(nameFireLabels[id]).map((v,i)=>{
+  const angle=rand()*TAU,r=.20+rand()*.65;
+  return {x:v.x,y:v.y,phase:rand()*TAU,dx:Math.cos(angle)*r,dy:Math.sin(angle)*r,
+          vx:v.x*.8+normal()*.4,vy:normal()*.36-.07,c:colors[i%colors.length===0?1:i%7===0?2:0],size:.7+rand()*.85,fade:.75+rand()*.4}
+ });
+ const sparks=Array.from({length:90},(_,i)=>{let a=i*TAU/90+rand()*.08;return {x:Math.cos(a),y:Math.sin(a),s:.45+rand()*.8,c:colors[i%3]}});
+ nameFire={t,id,side,offset:rand(),p,sparks};nextNameFire=t+10+rand()*6;
+}
+function drawNameFire(t){
+ if(!started)return;
+ if(t>=nextNameFire&&!nameFire)makeNameFire(t);
+ if(!nameFire)return;
+ const b=nameFire,d=t-b.t;if(d>6.05){nameFire=null;return}
+ // Keep the text away from the title, the heart and the interactive message.
+ const mobileLayout=width<height;
+ const W=Math.min(mobileLayout?width*.72:width*.30,unit*.48,390);
+ const X=mobileLayout?width*(.50+b.side*.035):width*(b.side<0?.21:.79);
+ const Y=mobileLayout?height*(.73+b.offset*.025):height*(.38+b.offset*.16);
+ const ascent=1.1,burst=d-ascent;
+ ctx.save();ctx.globalCompositeOperation='lighter';
+ if(d<ascent){
+  const u=clamp(d/ascent,0,1),ease=1-Math.pow(1-u,1.45),rx=X+b.side*(1-u)*W*.20,ry=height*.93+(Y-height*.93)*ease;
+  for(let i=1;i<=27;i++){let q=Math.max(0,(d-i*.021)/ascent),e=1-Math.pow(1-q,1.45),x=X+b.side*(1-q)*W*.20+Math.sin(i*2.7)*i*.27,y=height*.93+(Y-height*.93)*e;
+   glow(x,y,14-i*.3,b.id===0?1:0,(1-i/28)*.78);dot(x,y,1.9,palette[4],(1-i/28)*.9)}
+  glow(rx,ry,28,4,.9);cross(rx,ry,5,1);
+ }else{
+  const explosion=clamp(burst/.8,0,1),form=smooth(.12,.95,burst),scatter=Math.max(0,burst-2.95),a=clamp(1-scatter/1.95,0,1);
+  if(burst<.65){glow(X,Y,W*(.13+explosion*.5),4,(1-burst/.65)*.85)}
+  if(burst<1.6){
+    const ra=(1-burst/1.6)**1.3;
+    for(const s of b.sparks){let k=(1-Math.exp(-burst*2.8))*W*.64*s.s,x=X+s.x*k,y=Y+s.y*k+W*.13*burst*burst;
+     ctx.globalAlpha=ra*.7;ctx.strokeStyle=palette[s.c];ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-s.x*9,y-s.y*9);ctx.lineTo(x,y);ctx.stroke();glow(x,y,7,s.c,ra)}
+  }
+  for(let j=0;j<b.p.length;j++){
+    const p=b.p[j];let x=X+W*(p.dx*explosion*.38*(1-form)+p.x*form+p.vx*scatter*.43),y=Y+W*(p.dy*explosion*.38*(1-form)+p.y*form+p.vy*scatter*.5+.15*scatter*scatter);
+    const tw=.68+.32*Math.sin(t*7+p.phase)**2,fade=clamp(a*p.fade,0,1)*tw*smooth(0,.14,burst),r=clamp(W*.0085,1.7,3.3)*p.size;
+    if(scatter>0){ctx.strokeStyle=palette[p.c];ctx.globalAlpha=fade*.72;ctx.lineWidth=Math.max(.65,r*.45);ctx.beginPath();ctx.moveTo(x-p.vx*W*.045,y-(p.vy*.5+.3*scatter)*W*.10);ctx.lineTo(x,y);ctx.stroke()}
+    dot(x,y,r,palette[p.c],fade);if(j%3===0)glow(x,y,r*3.4,p.c,fade*.7);
+    if(j%47===0)cross(x,y,r*1.35,fade*.65);
+  }
+ }
+ ctx.restore();
+}
+
 function drawFire(t){if(started&&t-lastBurst>2.25){lastBurst=t;fire((rand()<.5?-1:1)*(.70+rand()*.65),-1.05+rand()*.4,t,Math.random()<.5?0:1);if(fireSerial%3===0)fire((rand()<.5?-1:1)*1.1,-.65,t+.32,0)}for(let i=bursts.length-1;i>=0;i--){let b=bursts[i],dt=t-b.t;if(dt>2.35){bursts.splice(i,1);continue}if(dt<0)continue;const a=Math.pow(1-dt/2.35,1.3);for(let p of b.arr){let k=dt*.66*p.speed,fall=b.pattern===3?.22:.095,xx=b.x+p.x*k,yy=b.y+p.y*k+dt*dt*fall,pr=project(xx,yy,p.z*k+.15),trail=project(b.x+p.x*Math.max(0,k-.08),b.y+p.y*Math.max(0,k-.08)+Math.max(0,dt-.12)**2*fall,p.z*k+.15);if(!pr||!trail)continue;ctx.globalAlpha=a*.8;ctx.strokeStyle=palette[p.c];ctx.lineWidth=(b.pattern===3?1.15:.8)*pr[2];ctx.beginPath();ctx.moveTo(trail[0],trail[1]);ctx.lineTo(pr[0],pr[1]);ctx.stroke();glow(pr[0],pr[1],5*pr[2],p.c,a)}}}
 // Lightweight mesh renderer: the toys are genuine extruded/lathed 3D meshes.
 // Cache rendered orientations, not thousands of triangle operations per animation frame.
@@ -215,10 +277,10 @@ for(let i=0;i<ornaments.length;i++){
 if(noteMix>.025){ctx.globalCompositeOperation='lighter';const hx=centerX,hy=height*.46;for(let j=0;j<40;j++){let ang=j*TAU/40+ambient*.3,rad=unit*(.26+.035*Math.sin(j+ambient));let xx=hx+Math.cos(ang)*rad,yy=hy+Math.sin(ang)*rad*.58;glow(xx,yy,5+(j%4),j%3,noteMix*(.3+.3*Math.sin(j+ambient*2)**2));}}
 // Light motes pass close to the camera.
 ctx.globalCompositeOperation='lighter';for(let i=0;i<42;i++){let x=(Math.sin(i*12.23+ambient*.11)*.5+.5)*width,y=((i*41.7+ambient*(8+i%6))%height);glow(x,y,3+i%5,4,.18+.14*Math.sin(i+ambient)**2)}
-ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';snowfall(ambient,true);
+ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';snowfall(ambient,true);drawNameFire(t);
 if(started){let stage=t<3?0:t<10?1:t<17?2:3;if(stage!==prevStage){prevStage=stage;headline.classList.toggle('show',stage>0);main.classList.toggle('return-heart',stage===3);main.setAttribute('role',stage===3?'button':'heading');main.tabIndex=stage===3?0:-1;if(stage===1){over.textContent='Рано, зато первый :)';main.innerHTML='С Новым годом<br><strong>2027</strong>'}else if(stage===2){over.textContent='Пусть этот год будет вашим';main.innerHTML='С Новым годом<br><strong>2027</strong>'}else if(stage===3){over.textContent='Ваша маленькая вселенная';main.textContent='Мы вас любим';if(!isNote){heartRecallUntil=now+4300;heartPulse=1;fire(0,-.52,t,1)}}bottom.classList.toggle('show',stage>0)}let mi=Math.min(4,Math.max(0,Math.floor((t-4)/4.2))) ;if(mi!==prevMsg){prevMsg=mi;message.style.opacity='0';setTimeout(()=>{if(started&&prevMsg===mi){message.textContent=phrases[mi];message.style.opacity='1'}},430)}progress.style.width=Math.min(100,t/21*100)+'%'}
 requestAnimationFrame(render)}
-function begin(){heartRecallUntil=0;heartPulse=0;if(musicEnabled){music.currentTime=0;playMusic()}headline.classList.remove('show');bottom.classList.remove('show');loveNote.classList.remove('show');noteUntil=0;noteMix=0;activeOrn=-1;hint.textContent='Нажми на игрушку ✦ · Свайпом поверни вселенную';started=true;startTime=performance.now();prevStage=-1;prevMsg=-1;lastBurst=-5;bursts.length=0;intro.classList.add('out');controls.classList.add('show');fire(-1.1,-.75,4.5,0);fire(1.05,-.8,5.1,1)}
+function begin(){heartRecallUntil=0;heartPulse=0;if(musicEnabled){music.currentTime=0;playMusic()}headline.classList.remove('show');bottom.classList.remove('show');loveNote.classList.remove('show');noteUntil=0;noteMix=0;activeOrn=-1;hint.textContent='Нажми на игрушку ✦ · Свайпом поверни вселенную';started=true;startTime=performance.now();prevStage=-1;prevMsg=-1;lastBurst=-5;bursts.length=0;nameFire=null;lastNameFire=-1;nextNameFire=5+rand()*2;intro.classList.add('out');controls.classList.add('show');fire(-1.1,-.75,4.5,0);fire(1.05,-.8,5.1,1)}
 document.getElementById('start').addEventListener('click',begin);document.getElementById('restart').addEventListener('click',begin);document.getElementById('full').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen?.();else document.documentElement.requestFullscreen?.().catch(()=>{})});
 canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false,id:e.pointerId};pressed=hitOrn(e.clientX,e.clientY);canvas.setPointerCapture(e.pointerId)});
 canvas.addEventListener('pointermove',e=>{if(!drag){canvas.style.cursor=hitOrn(e.clientX,e.clientY)>=0?'pointer':'grab';return}if(e.pointerId!==drag.id)return;
